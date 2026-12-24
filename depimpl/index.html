@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Klear And Klarity - Cloudflare deployment</title>
+  <style>
+    :root { color-scheme: light; --ink:#172033; --muted:#5b667a; --brand:#2563eb; --soft:#eef4ff; --line:#dbe3f0; }
+    * { box-sizing:border-box; } body { margin:0; font:16px/1.6 system-ui,-apple-system,Segoe UI,sans-serif; color:var(--ink); background:#f7f9fc; }
+    main { max-width:980px; margin:0 auto; padding:42px 22px 70px; } header { background:linear-gradient(135deg,#172554,#2563eb); color:white; padding:30px; border-radius:18px; }
+    h1 { margin:0 0 8px; font-size:clamp(28px,5vw,44px); } h2 { margin-top:38px; border-bottom:1px solid var(--line); padding-bottom:8px; } h3 { margin-top:28px; }
+    .warning,.note { padding:16px 18px; margin:18px 0; border-radius:10px; } .warning { background:#fff4e5; border-left:4px solid #f59e0b; } .note { background:var(--soft); border-left:4px solid var(--brand); }
+    code, pre { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; } code { background:#edf1f7; padding:2px 5px; border-radius:4px; } pre { overflow:auto; background:#111827; color:#e5e7eb; padding:16px; border-radius:10px; }
+    li { margin:8px 0; } table { width:100%; border-collapse:collapse; margin:16px 0; background:white; } th,td { padding:10px; border:1px solid var(--line); text-align:left; vertical-align:top; } th { background:#eef4ff; }
+    a { color:var(--brand); } .small { color:var(--muted); font-size:.94em; }
+  </style>
+</head>
+<body>
+<main>
+  <header><h1>Cloudflare deployment plan</h1><div>Klear And Klarity &middot; repository: <code>github.com/sainani-1/klearandklarity</code></div></header>
+
+  <div class="warning"><strong>Important architecture note:</strong> this repository's backend is Spring Boot on Java 21. Cloudflare Workers does not run a JVM or Spring Boot process. Therefore, changing Render to Workers is not a one-line deployment setting. The included Worker is a transitional reverse proxy; the actual Spring API still runs on Render until it is rewritten for Workers.</div>
+
+  <h2>1. Push the prepared files to GitHub</h2>
+  <ol>
+    <li>Open PowerShell in <code>E:\Klear And Klarity Workers\HTI PROJECT @ Copy</code>.</li>
+    <li>Review the changes: <code>git status</code>.</li>
+    <li>Build the frontend locally: <code>cd frontend; npm install; npm run build; cd ..</code>.</li>
+    <li>Commit and push to the repository's current branch (check it with <code>git branch --show-current</code>):</li>
+  </ol>
+  <pre><code>git add depimpl DEPLOY.md
+git commit -m "Add Cloudflare Pages and Workers deployment guide"
+git push origin &lt;your-current-branch&gt;</code></pre>
+  <p class="small">Do not commit passwords, database URLs, JWT secrets, mail passwords, or LiveKit secrets. Enter those in Cloudflare/Render dashboards or with Wrangler secrets.</p>
+
+  <h2>2. Deploy the frontend to Cloudflare Pages</h2>
+  <ol>
+    <li>Cloudflare Dashboard &rarr; <strong>Workers &amp; Pages</strong> &rarr; <strong>Create</strong> &rarr; <strong>Pages</strong> &rarr; <strong>Connect to Git</strong>.</li>
+    <li>Authorize GitHub and select <code>sainani-1/klearandklarity</code>.</li>
+    <li>Use branch <code>master</code> if that is the branch you pushed; otherwise select your pushed branch.</li>
+    <li>Set root directory to <code>frontend</code>, build command to <code>npm run build</code>, and output directory to <code>dist</code>.</li>
+    <li>Before the first production build, add <code>VITE_API_URL</code>. Initially use the Render API URL, ending in <code>/api</code>. Later replace it with the Worker URL ending in <code>/api</code>.</li>
+    <li>Click <strong>Save and Deploy</strong>. Copy the resulting <code>https://&lt;project&gt;.pages.dev</code> URL.</li>
+  </ol>
+  <p>Cloudflare's Vite defaults are <code>npm run build</code> and <code>dist</code>; this project already contains <code>frontend/public/_redirects</code> for SPA routes.</p>
+
+  <h2>3. Deploy the included Cloudflare Worker proxy</h2>
+  <p>The files in <code>depimpl/worker</code> expose the existing Spring API through a Worker. This is useful for a gradual migration, but it is not yet a Java-to-Workers rewrite.</p>
+  <ol>
+    <li>Install Node.js, then from the repository root run <code>cd depimpl/worker; npm install</code>.</li>
+    <li>Log in: <code>npx wrangler login</code>. A browser window will ask you to authorize Cloudflare.</li>
+    <li>Set the upstream Spring API origin. Do not include <code>/api</code>:</li>
+  </ol>
+  <pre><code>npx wrangler secret put BACKEND_ORIGIN
+# enter: https://&lt;your-spring-api&gt;.onrender.com</code></pre>
+  <ol start="4">
+    <li>Test locally: <code>npx wrangler dev</code>. In another terminal call <code>http://localhost:8787/api/public/settings</code>.</li>
+    <li>Deploy: <code>npx wrangler deploy</code>. Copy the generated <code>https://&lt;worker&gt;.&lt;account&gt;.workers.dev</code> URL.</li>
+    <li>Set Cloudflare Pages production variable <code>VITE_API_URL=https://&lt;worker&gt;.&lt;account&gt;.workers.dev/api</code>, then redeploy Pages.</li>
+  </ol>
+
+  <h2>4. CORS and secrets</h2>
+  <p>In the Spring service's environment, set <code>CORS_ALLOWED_ORIGINS</code> to the exact Pages URL, for example <code>https://my-project.pages.dev</code>. Also set <code>MAIL_BASE_URL</code> to that same URL. Keep the PostgreSQL, JWT, mail, and LiveKit values in the Spring service environment.</p>
+  <p>If the browser reports CORS errors, check that there is no trailing slash and that the Pages custom domain is also included when used.</p>
+
+  <h2>5. What a true Workers backend migration requires</h2>
+  <p>The proxy is deployable now. To remove Render entirely, rewrite the controllers and services in TypeScript/JavaScript (or another Workers-supported runtime), replace JPA/Hibernate repositories with SQL through an external database connection such as Hyperdrive or move suitable data to D1, replace Spring Security/JJWT with Web Crypto-based authentication, and replace the SMTP/LiveKit integrations with Workers-compatible HTTP APIs. Porting every endpoint and running integration tests is a separate application migration; it cannot be completed by adding a Wrangler file to this Spring project.</p>
+
+  <h2>6. Verify after deployment</h2>
+  <ol>
+    <li>Open <code>https://&lt;worker&gt;.&lt;account&gt;.workers.dev/api/public/settings</code>.</li>
+    <li>Open the Pages site, then test registration, login, career pages, admin routes, and a refresh on a deep link.</li>
+    <li>Inspect <strong>Workers &amp; Pages &rarr; Worker &rarr; Logs</strong> and the Spring service logs if a request fails.</li>
+    <li>After every frontend environment-variable change, redeploy Pages because Vite embeds <code>VITE_API_URL</code> at build time.</li>
+  </ol>
+
+  <h2>Official references</h2>
+  <ul>
+    <li><a href="https://developers.cloudflare.com/pages/configuration/build-configuration/">Cloudflare Pages build configuration</a></li>
+    <li><a href="https://developers.cloudflare.com/workers/get-started/guide/">Cloudflare Workers getting started</a></li>
+    <li><a href="https://developers.cloudflare.com/workers/languages/">Workers supported languages</a></li>
+    <li><a href="https://developers.cloudflare.com/workers/runtime-apis/webassembly/">Workers WebAssembly support</a></li>
+  </ul>
+</main>
+</body>
+</html>

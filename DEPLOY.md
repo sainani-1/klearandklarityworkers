@@ -1,4 +1,9 @@
-# Deploy: backend on Render + frontend on Cloudflare Pages
+# Deploy: backend on Render (or Cloudflare Worker proxy) + frontend on Cloudflare Pages
+
+> **Cloudflare migration guide:** open [`depimpl/index.html`](depimpl/index.html)
+> for the complete step-by-step GitHub, Pages, and Workers process. This project
+> uses Spring Boot/Java 21, so the included Worker is a transitional proxy. A
+> true Workers backend requires rewriting the Spring API for a Workers runtime.
 
 > **Already have a deployment and just need to update it?** Jump to
 > [Part 0](#part-0--updating-an-existing-deployment) first, then come back for
